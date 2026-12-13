@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "anvilplanner_test",
+  "name": "Anvil Planner - isolated test runner (not for installation)",
+  "version": "1.0.0",
+  "environment": "server",
+  "entrypoints": { "preLaunch": ["local.anvilplanner.test.Checks"] }
+}

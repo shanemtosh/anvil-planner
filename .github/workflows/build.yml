@@ -1,0 +1,67 @@
+name: Build, test and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install pinned OpenJDK 25.0.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o jdk.tar.gz 'https://download.java.net/java/GA/jdk25.0.2/b1e0dfa218384cb9959bdcb897162d4e/10/GPL/openjdk-25.0.2_linux-x64_bin.tar.gz'
+          echo '555ce0821e4fe175ea50d54518cd6fbece9663c1998de529bc6ce429534457df  jdk.tar.gz' | sha256sum -c -
+          tar xzf jdk.tar.gz
+          echo "$PWD/jdk-25.0.2/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$PWD/jdk-25.0.2" >> "$GITHUB_ENV"
+      - name: Build, run isolated Minecraft checks and verify SHA-256
+        run: bash verify.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: anvil-planner
+          path: |
+            dist/*.jar
+            dist/SHA256SUMS
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: anvil-planner
+      - name: Publish the tested JAR and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${GITHUB_REF_NAME#v}
+          jar="anvil-planner-${version}+26.4.jar"
+          sha256sum --check SHA256SUMS
+          test -f "$jar"
+          cat > notes.md <<'NOTES'
+          Plan and apply up to eight enchanted books in one batch, with a preview of your gear, combination order and level cost.
+
+          **Minecraft Java 26.4 only** · Fabric Loader 0.20.1 · Java 25
+
+          Install the JAR in the server's `mods/` folder and restart. The same JAR adds optional client tabs or enables singleplayer. No Fabric API required. For stock clients, right-click the empty output of an empty anvil.
+
+          **Server admins:** Adjacent storage is enabled by default. Third-party claim and permission mods are not integrated. Use `-Danvilplanner.storage=false` before `-jar` if you rely on them.
+
+          [Installation, controls and limitations](https://github.com/shanemtosh/anvil-planner#installation)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$jar" SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Anvil Planner $version for Minecraft 26.4" --notes-file notes.md

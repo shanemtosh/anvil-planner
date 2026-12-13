@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "anvilplanner",
+  "version": "2.1.0",
+  "name": "Anvil Planner",
+  "description": "Anvil tabs, authoritative book optimization and a vanilla client fallback.",
+  "environment": "*",
+  "mixins": ["anvilplanner.mixins.json"],
+  "depends": { "fabricloader": ">=0.20.1", "minecraft": "=26.4", "java": ">=25" }
+}
