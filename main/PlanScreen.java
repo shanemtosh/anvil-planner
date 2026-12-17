@@ -128,14 +128,17 @@ public final class PlanScreen extends Screen implements MenuAccess<ChestMenu> {
         if (gear.isEmpty()) text(g,"No gear in inventory",l+5,y+32,MUTED);
         for(int i=0;i<gearCols() && i+gearScroll<gear.size();i++) {
             int slot=gear.get(i+gearScroll),a=l+2+i*22;
-            boolean selected=menu.getSlot(slot).getContainerSlot()==data(0), over=hover(g,a,y+26,a+20,y+46);
-            g.fill(a,y+26,a+20,y+46,selected?0xff3d6751:over?HOVER:0xff464650);
+            int index=menu.getSlot(slot).getContainerSlot();
+            int donor=meta().subList(9,meta().size()).indexOf((float)index);
+            boolean selected=index==data(0), over=hover(g,a,y+26,a+20,y+46);
+            g.fill(a,y+26,a+20,y+46,selected?0xff3d6751:donor>=0?0xff77472e:over?HOVER:0xff464650);
             if(selected || over)g.outline(a,y+26,20,20,selected?GREEN:WHITE);
             g.item(stack(slot),a+2,y+28);
+            if(donor>=0)text(g,""+(donor+1),a+1,y+26,WHITE);
             if(over) g.setTooltipForNextFrame(font,stack(slot),g.mouseX(),g.mouseY());
         }
         if(gear.size()>gearCols()) text(g,"↕",r-7,y+32,MUTED);
-        text(g,"Enchanted Books",l,y+53,INK); right(g,count()+" / 8",r,y+53,INK);
+        text(g,"Books",l,y+53,INK); right(g,"Inputs "+count()+" / 8",r,y+53,INK);
         int t=y+67,rh=rowHeight(); well(g,l,t,r,t+ROWS.length*rh);
         if(stack(ROWS[0]).isEmpty())text(g,"No books in this source",l+4,t+8,MUTED);
         for(int i=0;i<ROWS.length;i++) {
@@ -186,7 +189,7 @@ public final class PlanScreen extends Screen implements MenuAccess<ChestMenu> {
             rail(g,r-5,start,b-103-start,max,list.size(),detailScroll);
         } else {
             int top=y+32; boolean error=data(8)>0 || data(0)>=0 && count()>0;
-            String message=error?stack(12).getHoverName().getString():data(0)<0?"Choose a piece of gear on the left.":"Click a book to add one copy. Right-click to remove one.";
+            String message=error?stack(12).getHoverName().getString():data(0)<0?"Choose a piece of gear on the left.":"Right-click matching gear to add or remove it. Click books to add them.";
             if (data(0)>=0) {
                 g.item(stack(10),l+5,y+28);text(g,fit(stack(10).getHoverName().getString(),r-l-34),l+26,y+32,WHITE);top+=20;
             }
@@ -203,8 +206,8 @@ public final class PlanScreen extends Screen implements MenuAccess<ChestMenu> {
         }
         String saving=price<0?"XP levels":direct<price?"No direct comparison":"Save "+(direct-price)+" vs. "+direct+" in order";
         text(g,fit(saving,r-l-8),l+5,b-45,direct>=price && price>0?GREEN:MUTED);
-        if(hover(g,l,b-49,r,b-33)) g.setTooltipForNextFrame(Component.literal("Direct cost: apply one book at a time in selection order.\nOnly shown for a legal plan with the same enchantments."),g.mouseX(),g.mouseY());
-        if(hover(g,l,b-27,r,b-7) && price>0)g.setTooltipForNextFrame(Component.literal(available<price?"Not enough levels.":"Uses the selected books and levels. The anvil can break."),g.mouseX(),g.mouseY());
+        if(hover(g,l,b-49,r,b-33)) g.setTooltipForNextFrame(Component.literal("Direct cost: apply one input at a time in selection order.\nOnly shown for a legal plan with the same enchantments."),g.mouseX(),g.mouseY());
+        if(hover(g,l,b-27,r,b-7) && price>0)g.setTooltipForNextFrame(Component.literal(available<price?"Not enough levels.":"Consumes selected gear, books and levels. The anvil can break."),g.mouseX(),g.mouseY());
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g) {
         refresh();extractTransparentBackground(g);
@@ -224,9 +227,9 @@ public final class PlanScreen extends Screen implements MenuAccess<ChestMenu> {
         if (super.mouseClicked(e,twice))return true;
         if((!e.isLeftMouse() && !e.isRightMouse()) || e.x()<x+8 || e.x()>=mid-6)return false;
         int t=(int)e.y()-y, i=((int)e.x()-x-10)/22;
-        if(e.isLeftMouse() && t>=24 && t<48 && i>=0 && i<gearCols()) {
+        if(t>=24 && t<48 && i>=0 && i<gearCols()) {
             var gear=gear();i+=gearScroll;
-            if(i>=0 && i<gear.size())click(gear.get(i));
+            if(i>=0 && i<gear.size())click(gear.get(i),e.isRightMouse()?1:0);
         } else if(t>=67 && t<67+ROWS.length*rowHeight()) {
             int row=ROWS[(t-67)/rowHeight()];
             if(stack(row).isEmpty()) return true;

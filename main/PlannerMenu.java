@@ -30,7 +30,7 @@ public final class PlannerMenu extends ChestMenu {
     private Library library;
     private boolean changed;
     private Pick target;
-    private final List<Library.Copy> books = new ArrayList<>();
+    private final List<Library.Copy> selected = new ArrayList<>();
     private Planner.Quote quote;
     private int shownLevels;
     private boolean done;
@@ -66,7 +66,9 @@ public final class PlannerMenu extends ChestMenu {
     // substitute any copy, even one with identical components or a better cost.
     private boolean checkSnapshot() {
         var fresh=new Library(owner,pos,filter);
-        if (fresh.same(library) && (target==null || (target.identity==owner.getInventory().getItem(target.slot)
+        boolean donorsMatch=selected.stream().filter(PlannerMenu::gear).allMatch(c ->
+                c.bank().getItem(c.slot())==c.identity() && ItemStack.matches(c.original(),c.identity()));
+        if (donorsMatch && fresh.same(library) && (target==null || (target.identity==owner.getInventory().getItem(target.slot)
                 && ItemStack.matches(target.original,target.identity)))) return true;
         library=fresh;
         reset(); changed=true; render(); return false;
@@ -74,10 +76,10 @@ public final class PlannerMenu extends ChestMenu {
     private List<ItemStack> inputs() {
         var all = new ArrayList<ItemStack>();
         all.add(target.original);
-        for (var b : books) all.add(b.original());
+        for (var b : selected) all.add(b.original());
         return all;
     }
-    private void reset() { target=null; books.clear(); quote=null; page=0; }
+    private void reset() { target=null; selected.clear(); quote=null; page=0; }
     private int pages() { return Math.max(1,(library.groups.size()+ROWS.length-1)/ROWS.length); }
     public void receive(ServerPlayer p, ServerboundContainerClickPacket packet) {
         if (owner != p || p.containerMenu != this || containerId != packet.containerId() || done) return;
@@ -92,7 +94,7 @@ public final class PlannerMenu extends ChestMenu {
             } else if (left || packet.buttonNum()==1) {
                 if (select(i,!left)) {
                     changed=false;
-                    quote=target!=null && !books.isEmpty() ? Planner.plan(p,inputs()) : null;
+                    quote=target!=null && !selected.isEmpty() ? Planner.plan(p,inputs()) : null;
                     render();
                 }
             }
@@ -102,11 +104,24 @@ public final class PlannerMenu extends ChestMenu {
     private boolean choose(List<Library.Copy> group,boolean remove) {
         if (group==null) return false;
         if(remove) {
-            for(int i=books.size()-1;i>=0;i--) if(group.contains(books.get(i))) { books.remove(i);return true; }
-        } else if(books.size()<Planner.BOOKS) {
-            for(var b:group) if(!books.contains(b)){books.add(b);return true;}
+            for(int i=selected.size()-1;i>=0;i--) if(group.contains(selected.get(i))) { selected.remove(i);return true; }
+        } else if(selected.size()<Planner.INPUTS) {
+            for(var b:group) if(!selected.contains(b)){selected.add(b);return true;}
         }
         return false;
+    }
+    private static boolean gear(Library.Copy c) { return !c.original().is(Items.ENCHANTED_BOOK); }
+    private void setTarget(Pick next) {
+        selected.removeIf(PlannerMenu::gear);
+        target=next;
+    }
+    private boolean toggleDonor(int slot, ItemStack s) {
+        if(target==null || slot==target.slot || !s.is(target.original.getItem())
+                || !s.isDamageableItem() || !target.original.isDamageableItem())return false;
+        if(selected.removeIf(c -> gear(c) && c.slot()==slot))return true;
+        if(selected.size()>=Planner.INPUTS)return false;
+        selected.add(new Library.Copy(owner.getInventory(),null,slot,s,s.copy(),"Inventory"));
+        return true;
     }
     private boolean select(int i,boolean remove) {
         for(int j=0;j<ROWS.length;j++)if(i==ROWS[j]) {
@@ -122,20 +137,21 @@ public final class PlannerMenu extends ChestMenu {
                 if(filter==Library.NEARBY)return false;
                 return choose(library.byKey.get(EnchantmentHelper.getEnchantmentsForCrafting(s)),remove);
             }
-            if(remove || !EnchantmentHelper.canStoreEnchantments(s) || s.getMaxStackSize()!=1)return false;
-            target=target!=null && target.slot==slot ? null : new Pick(slot,s,s.copy());return true;
+            if(!EnchantmentHelper.canStoreEnchantments(s) || s.getMaxStackSize()!=1)return false;
+            if(remove)return toggleDonor(slot,s);
+            setTarget(target!=null && target.slot==slot ? null : new Pick(slot,s,s.copy()));return true;
         }
         if(remove)return false;
         for(int j=0;j<TABS.length;j++)if(i==TABS[j]) {
             if(j==filter)return false;
-            filter=j; page=0; books.clear(); library=new Library(owner,pos,filter);return true;
+            filter=j; page=0; selected.removeIf(c -> !gear(c)); library=new Library(owner,pos,filter);return true;
         }
         if(i==9 || i==17) {
             page=Math.clamp(page+(i==9?-1:1),0,pages()-1);render();return false;
         }
         if(i==RESET) reset();
-        else if(i==ITEM) target=null;
-        else if(i<books.size()) books.remove(i);
+        else if(i==ITEM) setTarget(null);
+        else if(i<selected.size()) selected.remove(i);
         else return false;
         return true;
     }
@@ -155,16 +171,16 @@ public final class PlannerMenu extends ChestMenu {
         done = true;
         var inventory = owner.getInventory();
         var result=now.output().copy();
-        Library.take(books);
+        Library.take(selected);
         inventory.setItem(target.slot,result);
         owner.giveExperienceLevels(-now.total());
         inventory.setChanged();
-        Library.notifyStorage(books);
+        Library.notifyStorage(selected);
         sendAllDataToRemote();
         owner.closeContainer();
         owner.inventoryMenu.sendAllDataToRemote();
-        wear(books.size());
-        owner.sendSystemMessage(Component.literal("Applied " + books.size() + (books.size() == 1 ? " book" : " books")
+        wear(selected.size());
+        owner.sendSystemMessage(Component.literal("Applied " + selected.size() + (selected.size() == 1 ? " input" : " inputs")
                 + " for " + Planner.levels(now.total()) + ". " + owner.experienceLevel + " left.").withStyle(GREEN));
     }
     private void wear(int operations) {
@@ -196,7 +212,7 @@ public final class PlannerMenu extends ChestMenu {
         for(var copy:group) {
             counts.merge(copy.source(),1,Integer::sum);
             if(copy.bank()==owner.getInventory())bag++;
-            int index=books.indexOf(copy);
+            int index=selected.indexOf(copy);
             if(index>=0) { picked++; selections.add("#"+(index+1)+"  "+copy.location()+" · work "+copy.prior()); }
             else if(next==null)next=copy;
         }
@@ -217,17 +233,17 @@ public final class PlannerMenu extends ChestMenu {
     private void render() {
         shownLevels = owner.experienceLevel;
         for (int i=0; i<TOP; i++) getContainer().setItem(i, ItemStack.EMPTY);
-        for (int i=0; i<Planner.BOOKS; i++) {
-            if (i < books.size()) {
-                var c=books.get(i); var book=displayBook(c);
-                book.set(DataComponents.ITEM_NAME,Component.literal("Book "+(i+1)+": "+c.location()));
+        for (int i=0; i<Planner.INPUTS; i++) {
+            if (i < selected.size()) {
+                var c=selected.get(i); var book=gear(c) ? c.original().copy() : displayBook(c);
+                book.set(DataComponents.ITEM_NAME,Component.literal((gear(c)?"Gear ":"Book ")+(i+1)+": "+c.location()));
                 book.set(DataComponents.LORE,new ItemLore(List.of(Component.literal("Prior work: "+c.prior()+" · Click to remove"))));
                 getContainer().setItem(i,book);
             }
-            else icon(i, Items.STAINED_GLASS_PANE.lightBlue(), "Book " + (i+1), AQUA, "Select a book from the bottom row.");
+            else icon(i, Items.STAINED_GLASS_PANE.lightBlue(), "Input " + (i+1), AQUA, "Right-click matching gear or pick a book.");
         }
         icon(8, Items.WRITABLE_BOOK, "How to Plan", AQUA, "Click gear in your inventory.",
-                "Pick a source, then click books in the bottom row.",
+                "Right-click matching gear to add/remove it.", "Pick books in the bottom row.",
                 "Left adds the least-work copy. Right removes one.", "Hover the anvil for the order and cost.",
                 "Check the result, then click green to apply.", "Esc cancels without spending anything.");
         icon(22,Items.GRINDSTONE,"Repair & Rename",AQUA,"Return to the normal anvil. No levels spent.");
@@ -242,14 +258,15 @@ public final class PlannerMenu extends ChestMenu {
         if(page+1<pages())icon(17,Items.ARROW,"More Books",AQUA);
         icon(24,Items.PAPER,Library.SOURCES[filter]+" · "+(page+1)+" / "+pages(),GOLD,library.copies.size()+" available");
         // Versioned vanilla menu metadata, not a custom protocol. Slot indices
-        // distinguish identical books. The optional client only displays quotes.
+        // distinguish identical inputs. The optional client only displays quotes.
         List<Float> data=new ArrayList<>();
         data.add(target==null ? -1f : (float)target.slot);
         data.add((float)shownLevels);
         data.add(quote==null || !quote.valid() ? -1f : (float)quote.total());
         data.add(quote==null ? -1f : (float)quote.direct());
-        data.add((float)books.size()); data.add((float)filter); data.add((float)page); data.add((float)pages());
+        data.add((float)selected.size()); data.add((float)filter); data.add((float)page); data.add((float)pages());
         data.add(changed?1f:0f);
+        for(var c:selected)data.add(gear(c)?(float)c.slot():-1f);
         getContainer().getItem(8).set(DataComponents.CUSTOM_MODEL_DATA,
                 new net.minecraft.world.item.component.CustomModelData(data,List.of(),
                     quote==null ? List.of() : quote.steps(),List.of()));
@@ -258,7 +275,7 @@ public final class PlannerMenu extends ChestMenu {
         icon(RESET, Items.BARRIER, "Clear Selection", RED);
         icon(25, Items.EXPERIENCE_BOTTLE, "Available: " + Planner.levels(shownLevels), GREEN);
         if (quote == null || !quote.valid()) {
-            icon(12, Items.ANVIL, changed?"Inputs changed. Select again.":quote == null ? "Choose gear and at least one book" : quote.error(), quote == null ? GOLD : RED);
+            icon(12, Items.ANVIL, changed?"Inputs changed. Select again.":quote == null ? "Choose gear and a book or matching item" : quote.error(), quote == null ? GOLD : RED);
             icon(PREVIEW, Items.STAINED_GLASS_PANE.gray(), "Result Preview", GRAY);
             icon(APPLY, Items.CONCRETE.gray(), "Apply Unavailable", GRAY, "Hover the anvil for details.");
             return;
@@ -269,7 +286,7 @@ public final class PlannerMenu extends ChestMenu {
         icon(12, Items.ANVIL, price, GOLD, lines.toArray(String[]::new));
         getContainer().setItem(PREVIEW, quote.output().copy());
         if (shownLevels >= quote.total()) {
-            icon(APPLY, Items.CONCRETE.lime(), "Apply • " + price, GREEN, "Consumes the selected books and levels.",
+            icon(APPLY, Items.CONCRETE.lime(), "Apply • " + price, GREEN, "Consumes selected gear, books and levels.",
                     "Replaces the item in its original slot.", "Anvil may wear or break. All steps finish.");
         } else icon(APPLY, Items.CONCRETE.red(), "Missing: " + Planner.levels(quote.total()-shownLevels), RED, price);
     }
