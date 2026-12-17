@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "anvilplanner",
-  "version": "2.1.0",
+  "version": "2.2.0-dev",
   "name": "Anvil Planner",
   "description": "Anvil tabs, authoritative book optimization and a vanilla client fallback.",
   "environment": "*",

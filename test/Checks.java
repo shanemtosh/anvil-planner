@@ -176,7 +176,47 @@ public final class Checks implements PreLaunchEntrypoint {
         expect("exact XP, all books, one output, double packet safe", p.experienceLevel==0 && inv.countItem(Items.ENCHANTED_BOOK)==0 && inv.countItem(Items.DIAMOND_PICKAXE)==1 && ItemStack.matches(inv.getItem(9),plan.output()));
         expect("anvil breaks after complete batch", level.getBlockState(POS).isAir());
         verifyCosts();
+        gearChecks();
         storageChecks();
+    }
+    static void donor(int i) {
+        var m=p.containerMenu;
+        p.connection.handleContainerClick(new ServerboundContainerClickPacket(m.containerId,m.getStateId(),(short)i,(byte)1,
+                ContainerInput.PICKUP,new Int2ObjectOpenHashMap<>(),HashedStack.EMPTY));
+    }
+    static void gearChecks() {
+        var base=new ItemStack(Items.DIAMOND_SHOVEL);
+        base.setDamageValue(1400);
+        var spare=base.copy();
+        var repair=Planner.plan(p,List.of(base,spare));
+        expect("repair-only shovels match vanilla",repair.valid() && repair.total()==2 && repair.output().getDamageValue()==1052);
+        expect("reject wrong material",!Planner.plan(p,List.of(base,new ItemStack(Items.IRON_SHOVEL))).valid());
+        var fresh=new ItemStack(Items.DIAMOND_SHOVEL);
+        expect("reject wasteful sacrifice",!Planner.plan(p,List.of(fresh,spare)).valid());
+        spare.enchant(key(FORTUNE),2);
+        var transfer=Planner.plan(p,List.of(fresh,spare));
+        expect("gear enchantment costs full price",transfer.valid() && transfer.total()==8);
+        var second=history(spare.copy(),1);
+        var mixed=List.of(base,spare,second,book(MENDING,1));
+        var plan=Planner.plan(p,mixed);
+        expect("three shovels and book: vanilla minimum and upgrades",plan.valid() && plan.steps().size()==3
+                && plan.output().getDamageValue()==704 && plan.output().getEnchantments().getLevel(key(FORTUNE))==3
+                && plan.output().getEnchantments().getLevel(key(MENDING))==1
+                && plan.total()==brute(mixed,plan.output().getEnchantments()));
+        world.setBlockAndUpdate(POS,Blocks.ANVIL.defaultBlockState());
+        var inv=p.getInventory();
+        for(int i=0;i<mixed.size();i++)inv.setItem(9+i,mixed.get(i).copy());
+        p.experienceLevel=plan.total();
+        enter();click(27);donor(27);donor(28);donor(28);
+        expect("target cannot donate; right-click toggles spare",gui(14).is(Items.STAINED_GLASS_PANE.gray()));
+        donor(28);donor(29);click(30);
+        expect("mixed preview leaves inventory untouched",ItemStack.matches(gui(14),plan.output()) && inv.countItem(Items.DIAMOND_SHOVEL)==3);
+        inv.setItem(10,spare.copy());click(16);
+        expect("identical replacement donor invalidates quote",gui(16).is(Items.CONCRETE.gray())
+                && inv.countItem(Items.DIAMOND_SHOVEL)==3 && p.experienceLevel==plan.total());
+        click(27);donor(28);donor(29);click(30);click(16);
+        expect("consume exactly two donors, one book and quoted levels",ItemStack.matches(inv.getItem(9),plan.output())
+                && inv.getItem(10).isEmpty() && inv.getItem(11).isEmpty() && inv.getItem(12).isEmpty() && p.experienceLevel==0);
     }
     // Independent oracle: play every next pair on vanilla menus, not the model.
     // Keep the target at index zero. No pruning or memoization.

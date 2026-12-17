@@ -12,7 +12,7 @@ assemble() {
   jar --create --file "$target" --date=2026-12-08T10:00:00Z --no-manifest -C "$cls" . -C "$kind/resources" .
   rm -r "$cls"
 }
-mod=dist/anvil-planner-2.1.0+26.4.jar
+mod=dist/anvil-planner-2.2.0-dev+26.4.jar
 assemble main "$mod"
 if [[ ${1:-} = test ]]; then
   temp=$(mktemp -d build/test.XXXXXXXX)
